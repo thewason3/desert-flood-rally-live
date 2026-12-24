@@ -1,0 +1,57 @@
+{
+  "likesThreshold": 50,
+  "likesAction": "gust_surge",
+  "commentCooldownMs": 3500,
+  "commentKeywords": {
+    "rayo": "lightning",
+    "trueno": "lightning",
+    "tornado": "tornado",
+    "remolino": "tornado",
+    "roca": "boulder",
+    "piedra": "boulder",
+    "aceite": "oil_slick",
+    "viento": "crosswind",
+    "ola": "tsunami_surge",
+    "diluvio": "tsunami_surge",
+    "turbo": "ally_nitro",
+    "nitro": "ally_nitro",
+    "reparar": "ally_repair",
+    "escudo": "ally_shield"
+  },
+  "followAction": "boulder",
+  "shareAction": "ally_nitro",
+  "allyGiftNames": [
+    "Heart Me",
+    "Finger Heart",
+    "Perfume",
+    "Love You",
+    "GG"
+  ],
+  "allyGiftAction": "ally_supercharge",
+  "giftTiers": [
+    {
+      "minCoins": 1,
+      "maxCoins": 9,
+      "action": "lightning",
+      "label": "Rayo Telegrafiado"
+    },
+    {
+      "minCoins": 10,
+      "maxCoins": 99,
+      "action": "tornado",
+      "label": "Tornado Perseguidor"
+    },
+    {
+      "minCoins": 100,
+      "maxCoins": 499,
+      "action": "tsunami_surge",
+      "label": "Tsunami Surge"
+    },
+    {
+      "minCoins": 500,
+      "maxCoins": 999999,
+      "action": "apocalypse_f5",
+      "label": "Apocalipsis F5"
+    }
+  ]
+}

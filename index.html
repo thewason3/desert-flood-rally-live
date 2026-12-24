@@ -1,0 +1,237 @@
+<!DOCTYPE html>
+<html lang="es">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🌪️</text></svg>" />
+    <title>Desert Flood Rally — TikTok LIVE 1 en 100</title>
+  </head>
+  <body>
+    <div id="app" class="mode-vertical">
+      <div id="stage-wrapper">
+        <canvas id="game-canvas"></canvas>
+
+        <!-- Red danger vignette when Flood is close -->
+        <div id="danger-vignette"></div>
+
+        <!-- HUD Overlay -->
+        <div id="hud">
+          <!-- Top Bar: Persistent Live Hook + Quick Controls -->
+          <div class="hud-top">
+            <div class="live-hook-strip">
+              <span class="badge-live">● LIVE 1/100</span>
+              <span id="stat-attempt">INTENTO #1</span>
+              <span class="sep">|</span>
+              <span id="stat-best">RÉCORD: 0m</span>
+              <span class="sep">|</span>
+              <span id="stat-wins">🏆 0</span>
+            </div>
+
+            <div class="top-tools">
+              <button id="btn-aspect" class="icon-btn" title="Cambiar 9:16 / 16:9">9:16</button>
+              <button id="btn-mute" class="icon-btn" title="Silenciar audio">🔊</button>
+              <button id="btn-sim-toggle" class="icon-btn accent" title="Abrir Simulador y TikTok LIVE [Tab]">⚙️ LIVE</button>
+            </div>
+          </div>
+
+          <!-- Progress Track: 0 km -> 10 km with Wave & Car markers -->
+          <div class="progress-panel">
+            <div class="progress-header">
+              <span id="biome-name" class="biome-tag">DUNAS DORADAS</span>
+              <span id="distance-text" class="distance-text">0 m / 10,000 m</span>
+            </div>
+            <div class="progress-track">
+              <div id="flood-fill" class="flood-fill"></div>
+              <div id="flood-marker" class="track-marker wave">🌊</div>
+              <div id="car-marker" class="track-marker car">🏎️</div>
+              <div class="track-marker goal">🏁</div>
+            </div>
+          </div>
+
+          <!-- Top-Left Compact Saboteurs -->
+          <div id="saboteur-board" class="saboteur-board hidden">
+            <div class="saboteur-title">TOP SABOTEADORES</div>
+            <div id="saboteur-list"></div>
+          </div>
+
+          <!-- Dynamic Sabotage / Ally Banner -->
+          <div id="alert-banner" class="alert-banner hidden">
+            <div id="alert-icon" class="alert-icon">⚡</div>
+            <div class="alert-body">
+              <div id="alert-user" class="alert-user">@usuario</div>
+              <div id="alert-action" class="alert-action">RAYO ELÉCTRICO</div>
+            </div>
+          </div>
+
+          <!-- Bottom Telemetry (positioned above TikTok LIVE chat safe zone) -->
+          <div class="hud-bottom">
+            <!-- Flood Proximity Meter (Too Close homage) -->
+            <div id="flood-meter" class="flood-meter">
+              <span class="flood-label">🌊 DILUVIO</span>
+              <div class="flood-bar-bg">
+                <div id="flood-proximity-bar" class="flood-bar-fill"></div>
+              </div>
+              <span id="flood-distance" class="flood-dist">95 m</span>
+            </div>
+
+            <!-- Speed, Nitro, Integrity -->
+            <div class="telemetry-row">
+              <div class="speed-box">
+                <span id="speed-val" class="speed-val">0</span>
+                <span class="speed-unit">KM/H</span>
+              </div>
+
+              <div class="gauges-col">
+                <div class="gauge-row">
+                  <span class="gauge-lbl">NITRO</span>
+                  <div class="gauge-track"><div id="nitro-bar" class="gauge-fill nitro"></div></div>
+                </div>
+                <div class="gauge-row">
+                  <span class="gauge-lbl">CHASIS</span>
+                  <div class="gauge-track"><div id="health-bar" class="gauge-fill health"></div></div>
+                </div>
+              </div>
+            </div>
+
+            <!-- Compact TikTok Gift Legend -->
+            <div class="gift-legend">
+              <span>🌹 Rayo</span>
+              <span>🍩 Tornado</span>
+              <span>🐕 Tsunami</span>
+              <span>🦁 F5</span>
+              <span class="ally">💖 Turbo+Reparar</span>
+            </div>
+
+            <div class="controls-hint">
+              WASD Conducir · SPACE Derrape · SHIFT Nitro · Q/E Esquive · 1-8 Simular · TAB Panel
+            </div>
+          </div>
+        </div>
+
+        <!-- Title Start Screen -->
+        <div id="start-overlay" class="modal-overlay">
+          <div class="modal-card">
+            <div class="modal-kicker">TIKTOK LIVE INTERACTIVE RALLY</div>
+            <h1 class="modal-title">DESERT FLOOD<br />RALLY</h1>
+            <p class="modal-subtitle">
+              Escapa del diluvio a lo largo de 10 km de desierto mientras el chat lanza rayos, tornados y rocas.
+              <strong>Objetivo: 1 en 100 oportunidades de llegar al Arca.</strong>
+            </p>
+            <label class="bot-checkbox">
+              <input id="start-bot-toggle" type="checkbox" checked />
+              <span>Activar Bot Simulador de TikTok LIVE (Demo en vivo)</span>
+            </label>
+            <button id="btn-start" class="primary-btn">▶ JUGAR AHORA</button>
+            <div class="modal-keys">
+              <span><b>W A S D</b> Conducir</span>
+              <span><b>SHIFT</b> Nitro</span>
+              <span><b>SPACE</b> Derrape</span>
+              <span><b>Q / E</b> Esquive</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- Game Over / Victory Overlay -->
+        <div id="end-overlay" class="modal-overlay hidden">
+          <div class="modal-card">
+            <div id="end-kicker" class="modal-kicker danger">TRAGADO POR EL DILUVIO</div>
+            <h2 id="end-title" class="modal-title">INTENTO FALLIDO</h2>
+            <p id="end-reason" class="modal-subtitle">Golpe final de @usuario</p>
+            <div class="end-stats">
+              <div>
+                <span class="end-stat-lbl">DISTANCIA</span>
+                <strong id="end-dist">0 m</strong>
+              </div>
+              <div>
+                <span class="end-stat-lbl">RÉCORD</span>
+                <strong id="end-best">0 m</strong>
+              </div>
+              <div>
+                <span class="end-stat-lbl">INTENTO</span>
+                <strong id="end-attempt">#1</strong>
+              </div>
+            </div>
+            <button id="btn-restart" class="primary-btn">↻ REINTENTAR [R]</button>
+            <div id="auto-restart-msg" class="auto-restart-msg hidden">Reiniciando en 3s...</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Collapsible Simulator & TikTok LIVE Drawer -->
+      <aside id="sim-drawer" class="sim-drawer hidden">
+        <div class="drawer-header">
+          <h3>⚙️ Simulador & TikTok LIVE</h3>
+          <button id="btn-sim-close" class="icon-btn">✕</button>
+        </div>
+
+        <div class="drawer-section">
+          <div class="section-title">Disparar Desastres (Atajos 1–8)</div>
+          <div class="sim-grid">
+            <button class="sim-btn" data-action="lightning">[1] ⚡ Rayo</button>
+            <button class="sim-btn" data-action="tornado">[2] 🌪️ Tornado</button>
+            <button class="sim-btn" data-action="boulder">[3] ☄️ Rocas</button>
+            <button class="sim-btn" data-action="oil_slick">[4] 🛢️ Aceite</button>
+            <button class="sim-btn" data-action="crosswind">[5] 💨 Viento</button>
+            <button class="sim-btn danger" data-action="tsunami_surge">[6] 🌊 Tsunami</button>
+            <button class="sim-btn danger" data-action="apocalypse_f5">[7] 🔥 Apocalipsis</button>
+            <button class="sim-btn ally" data-action="ally_supercharge">[8] 💖 Aliado Full</button>
+          </div>
+        </div>
+
+        <div class="drawer-section">
+          <div class="section-title">Simulación y Dificultad</div>
+          <label class="drawer-row">
+            <span>Bot de Chat TikTok (Demo)</span>
+            <input id="sim-bot-toggle" type="checkbox" checked />
+          </label>
+          <label class="drawer-row">
+            <span>Auto-Reinicio (3s) para LIVE</span>
+            <input id="sim-autorestart-toggle" type="checkbox" />
+          </label>
+          <label class="drawer-row">
+            <span>Perfil de Dificultad</span>
+            <select id="sim-difficulty">
+              <option value="small_live">Live Pequeño (&lt;50)</option>
+              <option value="medium_live" selected>Live Medio (50-300)</option>
+              <option value="massive_live">Live Masivo (300+)</option>
+            </select>
+          </label>
+          <label class="drawer-row">
+            <span>Longitud de Pista</span>
+            <select id="sim-track-mode">
+              <option value="10000" selected>10 km (1 en 100 LIVE)</option>
+              <option value="3000">3 km (Sprint Rápido)</option>
+            </select>
+          </label>
+        </div>
+
+        <div class="drawer-section">
+          <div class="section-title">Conexión TikTok LIVE</div>
+          <div id="conn-status-pill" class="conn-pill offline">● Modo Offline / Simulador</div>
+
+          <div class="conn-block">
+            <button id="btn-conn-offline" class="mini-btn">Modo Offline</button>
+            <button id="btn-conn-tikfinity" class="mini-btn">TikFinity Local (21213)</button>
+          </div>
+
+          <div class="conn-direct-box">
+            <div class="mini-label">Conexión Directa (requiere <code>npm run dev:all</code>):</div>
+            <input id="input-tiktok-user" type="text" placeholder="@tu_usuario_tiktok" />
+            <input id="input-euler-key" type="password" placeholder="EulerStream API Key (opcional)" />
+            <div class="conn-block">
+              <button id="btn-conn-bridge-direct" class="mini-btn primary">Conectar @Usuario</button>
+              <button id="btn-conn-bridge-tf" class="mini-btn">Bridge → TikFinity</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="drawer-section log-section">
+          <div class="section-title">Registro de Eventos</div>
+          <div id="event-log" class="event-log"></div>
+        </div>
+      </aside>
+    </div>
+
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
