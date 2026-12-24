@@ -1,8 +1,8 @@
 # Desert Flood Rally — TikTok LIVE Interactive 3D Game
 
-Juego 3D de rally desértico en **Three.js + TypeScript**, inspirado en la estética *golden-hour storm* de *Too Close* (`@Pixel369`) y diseñado de forma nativa para **TikTok LIVE (9:16 vertical + modo 16:9)**.
+Juego 3D de rally desértico en **Three.js + TypeScript**, con modelo real **Mitsubishi Lancer Evolution (`evo_rally_car.glb`)**, iluminación PBR/IBL estilo *Too Close* (`@Pixel369`) y formato nativo **TikTok LIVE (9:16 vertical + modo 16:9)**.
 
-Escapa de un **Diluvio Apocalíptico** a lo largo de **10 km (5 biomas progresivos)** mientras tu audiencia en TikTok LIVE envía likes, comentarios y regalos que desatan rayos telegrafiados, tornados perseguidores con física real, lluvias de rocas, aceite, tsunamis o ayudas aliadas (turbo + reparación + escudo).
+Avanza hacia la meta (**El Arca — 10 km**) en una **carrera continua sin reinicios**: cada rayo, tornado o ola del **Diluvio Apocalíptico** te arrastra cientos de metros hacia atrás en lugar de cortar el stream con pantallas de Game Over, manteniendo el live fluido y emocionante.
 
 ---
 

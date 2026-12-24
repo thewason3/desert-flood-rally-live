@@ -82,7 +82,7 @@ export interface SaboteurEntry {
 }
 
 export interface GameStats {
-  attempts: number;
+  pushbacks: number;
   bestDistance: number;
   wins: number;
 }

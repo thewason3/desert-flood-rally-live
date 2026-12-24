@@ -1,258 +1,219 @@
 import * as THREE from 'three';
+import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import evoCarUrl from '../../evo_rally_car.glb?url';
 
-interface DustParticle {
-  mesh: THREE.Mesh;
+interface SoftParticle {
+  sprite: THREE.Sprite;
   vel: THREE.Vector3;
   life: number;
   maxLife: number;
+  startScale: number;
+  endScale: number;
+  baseOpacity: number;
 }
 
 export class RallyCar {
   public readonly root: THREE.Group;
   public readonly bodyGroup: THREE.Group;
   public readonly shieldMesh: THREE.Mesh;
-
-  private readonly bodyGeo: THREE.BoxGeometry;
-  private readonly originalBodyPositions: Float32Array;
-  private readonly wheels: THREE.Group[] = [];
-  private readonly frontWheelPivots: THREE.Group[] = [];
-  private readonly anemometer: THREE.Group;
-  private readonly lightbarL: THREE.Mesh;
-  private readonly lightbarR: THREE.Mesh;
-  private readonly nitroFlameL: THREE.Mesh;
-  private readonly nitroFlameR: THREE.Mesh;
-  private readonly brakeLightMat: THREE.MeshStandardMaterial;
+  public modelLoaded = false;
 
   private readonly scene: THREE.Scene;
-  private readonly dustPool: DustParticle[] = [];
-  private readonly dustGeo = new THREE.DodecahedronGeometry(0.45, 0);
-  private readonly dustMat = new THREE.MeshStandardMaterial({
-    color: 0xd9a86c,
-    transparent: true,
-    opacity: 0.65,
-    roughness: 1,
-  });
-  private readonly smokeMat = new THREE.MeshStandardMaterial({
-    color: 0x262626,
-    transparent: true,
-    opacity: 0.75,
-    roughness: 1,
-  });
+  private readonly modelContainer: THREE.Group;
+  private readonly placeholder: THREE.Mesh;
+  private readonly wheels: THREE.Object3D[] = [];
+  private readonly frontWheels: THREE.Object3D[] = [];
+  private readonly nitroFlameL: THREE.Mesh;
+  private readonly nitroFlameR: THREE.Mesh;
+  private readonly brakeGlowL: THREE.Sprite;
+  private readonly brakeGlowR: THREE.Sprite;
+
+  private readonly particles: SoftParticle[] = [];
+  private readonly dustTex: THREE.CanvasTexture;
+  private readonly smokeTex: THREE.CanvasTexture;
   private dustTimer = 0;
   private smokeTimer = 0;
-  private lightTimer = 0;
+  private wobbleTime = 0;
+  private wobbleStrength = 0;
 
   constructor(scene: THREE.Scene) {
     this.scene = scene;
     this.root = new THREE.Group();
     this.bodyGroup = new THREE.Group();
+    this.modelContainer = new THREE.Group();
+    this.bodyGroup.add(this.modelContainer);
     this.root.add(this.bodyGroup);
 
-    const redPaint = new THREE.MeshStandardMaterial({
-      color: 0xd92626,
-      roughness: 0.42,
-      metalness: 0.28,
-      map: this.createNumberDecalTexture(),
-    });
-    const darkMetal = new THREE.MeshStandardMaterial({
-      color: 0x1e2229,
-      roughness: 0.6,
-      metalness: 0.65,
-    });
-    const glassMat = new THREE.MeshStandardMaterial({
-      color: 0x111827,
-      roughness: 0.15,
-      metalness: 0.85,
-    });
+    this.dustTex = this.createSoftCloudTexture('rgba(205, 165, 118, 0.85)', 'rgba(160, 120, 78, 0)');
+    this.smokeTex = this.createSoftCloudTexture('rgba(42, 42, 46, 0.88)', 'rgba(20, 20, 22, 0)');
 
-    // Subdivided main chassis so real-time vertex denting looks visceral!
-    this.bodyGeo = new THREE.BoxGeometry(2.15, 0.92, 4.4, 6, 4, 10);
-    this.originalBodyPositions = new Float32Array(this.bodyGeo.attributes.position.array);
-    const mainChassis = new THREE.Mesh(this.bodyGeo, redPaint);
-    mainChassis.position.y = 0.95;
-    mainChassis.castShadow = true;
-    mainChassis.receiveShadow = true;
-    this.bodyGroup.add(mainChassis);
-
-    // Cabin / greenhouse
-    const cabin = new THREE.Mesh(new THREE.BoxGeometry(1.92, 0.78, 2.3), redPaint);
-    cabin.position.set(0, 1.72, -0.25);
-    cabin.castShadow = true;
-    this.bodyGroup.add(cabin);
-
-    const windshield = new THREE.Mesh(new THREE.BoxGeometry(1.82, 0.6, 2.36), glassMat);
-    windshield.position.set(0, 1.74, -0.25);
-    this.bodyGroup.add(windshield);
-
-    // Heavy off-road bullbar & rear bumper
-    const frontBullbar = new THREE.Mesh(new THREE.BoxGeometry(2.22, 0.42, 0.35), darkMetal);
-    frontBullbar.position.set(0, 0.78, 2.3);
-    const rearBumper = new THREE.Mesh(new THREE.BoxGeometry(2.2, 0.36, 0.28), darkMetal);
-    rearBumper.position.set(0, 0.75, -2.28);
-    this.bodyGroup.add(frontBullbar, rearBumper);
-
-    // Rear spare off-road tire
-    const spareTire = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.46, 0.46, 0.3, 14),
-      new THREE.MeshStandardMaterial({ color: 0x18181b, roughness: 0.9 })
+    // Sleek minimal placeholder visible only for <200ms while GLB loads
+    this.placeholder = new THREE.Mesh(
+      new THREE.BoxGeometry(1.9, 0.75, 4.4),
+      new THREE.MeshStandardMaterial({ color: 0xb91c1c, roughness: 0.4, metalness: 0.5 })
     );
-    spareTire.rotation.x = Math.PI / 2;
-    spareTire.position.set(0, 1.15, -2.35);
-    this.bodyGroup.add(spareTire);
+    this.placeholder.position.y = 0.65;
+    this.placeholder.castShadow = true;
+    this.modelContainer.add(this.placeholder);
 
-    // Roof rack + storm-chaser spinning anemometer mast (Too Close homage!)
-    const rack = new THREE.Mesh(new THREE.BoxGeometry(1.75, 0.12, 1.85), darkMetal);
-    rack.position.set(0, 2.16, -0.25);
-    this.bodyGroup.add(rack);
-
-    const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.05, 0.9, 6), darkMetal);
-    mast.position.set(0.55, 2.58, -0.65);
-    this.bodyGroup.add(mast);
-
-    this.anemometer = new THREE.Group();
-    this.anemometer.position.set(0.55, 3.02, -0.65);
-    for (let i = 0; i < 3; i++) {
-      const angle = (i * Math.PI * 2) / 3;
-      const arm = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.03, 0.03), darkMetal);
-      arm.position.set(Math.cos(angle) * 0.16, 0, Math.sin(angle) * 0.16);
-      arm.rotation.y = -angle;
-      const cup = new THREE.Mesh(
-        new THREE.SphereGeometry(0.065, 6, 6),
-        new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.4 })
-      );
-      cup.position.set(Math.cos(angle) * 0.32, 0, Math.sin(angle) * 0.32);
-      this.anemometer.add(arm, cup);
-    }
-    this.bodyGroup.add(this.anemometer);
-
-    // Amber storm lightbar on roof
-    this.lightbarL = new THREE.Mesh(
-      new THREE.BoxGeometry(0.65, 0.16, 0.22),
-      new THREE.MeshStandardMaterial({ color: 0xf59e0b, emissive: 0xf59e0b, emissiveIntensity: 1.5 })
-    );
-    this.lightbarL.position.set(-0.36, 2.28, 0.48);
-    this.lightbarR = new THREE.Mesh(
-      new THREE.BoxGeometry(0.65, 0.16, 0.22),
-      new THREE.MeshStandardMaterial({ color: 0xef4444, emissive: 0xef4444, emissiveIntensity: 1.5 })
-    );
-    this.lightbarR.position.set(0.36, 2.28, 0.48);
-    this.bodyGroup.add(this.lightbarL, this.lightbarR);
-
-    // Headlights & brake lights
-    const headMat = new THREE.MeshStandardMaterial({
-      color: 0xffffff,
-      emissive: 0xfff3c4,
-      emissiveIntensity: 2.0,
-    });
-    const hl = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.22, 0.1), headMat);
-    hl.position.set(-0.72, 1.08, 2.22);
-    const hr = hl.clone();
-    hr.position.x = 0.72;
-    this.bodyGroup.add(hl, hr);
-
-    this.brakeLightMat = new THREE.MeshStandardMaterial({
-      color: 0x991b1b,
-      emissive: 0xef4444,
-      emissiveIntensity: 0.6,
-    });
-    const bl = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.22, 0.1), this.brakeLightMat);
-    bl.position.set(-0.75, 1.08, -2.22);
-    const br = bl.clone();
-    br.position.x = 0.75;
-    this.bodyGroup.add(bl, br);
-
-    // Twin Nitro exhaust flames
-    const flameGeo = new THREE.ConeGeometry(0.22, 1.7, 8);
+    // Rally anti-lag / nitro exhaust flames (blue-white core + orange outer)
+    const flameGeo = new THREE.ConeGeometry(0.16, 1.45, 10);
     flameGeo.rotateX(-Math.PI / 2);
     const flameMat = new THREE.MeshBasicMaterial({
-      color: 0xffae19,
+      color: 0xff8c1a,
       transparent: true,
-      opacity: 0.9,
+      opacity: 0.88,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
     });
     this.nitroFlameL = new THREE.Mesh(flameGeo, flameMat);
-    this.nitroFlameL.position.set(-0.52, 0.62, -2.95);
+    this.nitroFlameL.position.set(-0.56, 0.38, -2.55);
     this.nitroFlameL.visible = false;
+
     this.nitroFlameR = new THREE.Mesh(flameGeo, flameMat);
-    this.nitroFlameR.position.set(0.52, 0.62, -2.95);
+    this.nitroFlameR.position.set(0.56, 0.38, -2.55);
     this.nitroFlameR.visible = false;
     this.bodyGroup.add(this.nitroFlameL, this.nitroFlameR);
 
-    // 4 articulated off-road wheels
-    const wheelOffsets: [number, number, number, boolean][] = [
-      [-1.18, 0.5, 1.38, true],
-      [1.18, 0.5, 1.38, true],
-      [-1.18, 0.5, -1.38, false],
-      [1.18, 0.5, -1.38, false],
-    ];
-    const tireGeo = new THREE.CylinderGeometry(0.5, 0.5, 0.42, 16);
-    tireGeo.rotateZ(Math.PI / 2);
-    const tireMat = new THREE.MeshStandardMaterial({ color: 0x16161a, roughness: 0.92 });
-    const rimGeo = new THREE.CylinderGeometry(0.26, 0.26, 0.45, 8);
-    rimGeo.rotateZ(Math.PI / 2);
-    const rimMat = new THREE.MeshStandardMaterial({ color: 0xd4d4d8, metalness: 0.8, roughness: 0.3 });
+    // Subtle red tail-light / brake glow sprites
+    const redGlowTex = this.createSoftCloudTexture('rgba(255, 40, 30, 0.95)', 'rgba(255, 20, 10, 0)');
+    const glowMat = new THREE.SpriteMaterial({
+      map: redGlowTex,
+      transparent: true,
+      opacity: 0.45,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    this.brakeGlowL = new THREE.Sprite(glowMat);
+    this.brakeGlowL.position.set(-0.68, 0.82, -2.26);
+    this.brakeGlowL.scale.set(0.7, 0.4, 1);
 
-    for (const [wx, wy, wz, isFront] of wheelOffsets) {
-      const pivot = new THREE.Group();
-      pivot.position.set(wx, wy, wz);
-      const spinGroup = new THREE.Group();
-      const tire = new THREE.Mesh(tireGeo, tireMat);
-      tire.castShadow = true;
-      const rim = new THREE.Mesh(rimGeo, rimMat);
-      spinGroup.add(tire, rim);
-      pivot.add(spinGroup);
-      this.root.add(pivot);
-      this.wheels.push(spinGroup);
-      if (isFront) this.frontWheelPivots.push(pivot);
-    }
+    this.brakeGlowR = new THREE.Sprite(glowMat);
+    this.brakeGlowR.position.set(0.68, 0.82, -2.26);
+    this.brakeGlowR.scale.set(0.7, 0.4, 1);
+    this.bodyGroup.add(this.brakeGlowL, this.brakeGlowR);
 
-    // Ally Lightning Shield sphere
+    // Subtle rally headlights illuminating desert road ahead
+    const headLight = new THREE.SpotLight(0xfff1d0, 18, 48, Math.PI / 4.8, 0.55, 1.2);
+    headLight.position.set(0, 1.0, 2.0);
+    headLight.target.position.set(0, 0.2, 22);
+    this.bodyGroup.add(headLight, headLight.target);
+
+    // Ally Shield energy sphere
     this.shieldMesh = new THREE.Mesh(
-      new THREE.SphereGeometry(2.95, 20, 14),
+      new THREE.SphereGeometry(2.85, 24, 16),
       new THREE.MeshBasicMaterial({
         color: 0x38bdf8,
         transparent: true,
-        opacity: 0.26,
+        opacity: 0.22,
         wireframe: true,
       })
     );
-    this.shieldMesh.position.y = 1.25;
+    this.shieldMesh.position.y = 1.05;
     this.shieldMesh.visible = false;
     this.root.add(this.shieldMesh);
 
     scene.add(this.root);
+    this.loadEvoModel();
   }
 
-  public dentAt(localImpact: THREE.Vector3, strength: number): void {
-    const pos = this.bodyGeo.attributes.position;
-    const radius = 1.45;
-    for (let i = 0; i < pos.count; i++) {
-      const vx = pos.getX(i);
-      const vy = pos.getY(i);
-      const vz = pos.getZ(i);
-      const dx = vx - localImpact.x;
-      const dy = vy - localImpact.y;
-      const dz = vz - localImpact.z;
-      const dist = Math.sqrt(dx * dx + dy * dy + dz * dz);
-      if (dist < radius) {
-        const factor = (1 - dist / radius) * strength * 0.28;
-        // Crumple vertices inward toward chassis center
-        pos.setXYZ(
-          i,
-          vx * (1 - factor * 0.65),
-          vy - factor * 0.25,
-          vz * (1 - factor * 0.45)
-        );
+  private loadEvoModel(): void {
+    const loader = new GLTFLoader();
+    loader.load(
+      evoCarUrl,
+      (gltf) => {
+        const model = gltf.scene;
+        model.updateMatrixWorld(true);
+
+        // Enable shadows & boost PBR metallic/env reflections; hide any oversized stray backdrop plane
+        let frontWheelNode: THREE.Object3D | null = null;
+        let rearWheelNode: THREE.Object3D | null = null;
+
+        model.traverse((obj) => {
+          const name = obj.name || '';
+          if (obj instanceof THREE.Mesh) {
+            obj.castShadow = true;
+            obj.receiveShadow = true;
+            const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+            for (const m of mats) {
+              if (m instanceof THREE.MeshStandardMaterial) {
+                m.envMapIntensity = 1.45;
+                if (m.name.toLowerCase().includes('window')) {
+                  m.roughness = 0.08;
+                  m.metalness = 0.9;
+                }
+              }
+            }
+          }
+
+          if (name.startsWith('Mitsubishi.Wheel.Ft.L') && !this.wheels.includes(obj)) {
+            frontWheelNode = obj;
+            this.wheels.push(obj);
+            this.frontWheels.push(obj);
+          } else if (name.startsWith('Mitsubishi.Wheel.Ft.R') && !this.wheels.includes(obj)) {
+            this.wheels.push(obj);
+            this.frontWheels.push(obj);
+          } else if (
+            (name.startsWith('Mitsubishi.Wheel.Bk.L') || name.startsWith('Mitsubishi.Wheel.Bk.R')) &&
+            !this.wheels.includes(obj)
+          ) {
+            if (name.startsWith('Mitsubishi.Wheel.Bk.L')) rearWheelNode = obj;
+            this.wheels.push(obj);
+          }
+        });
+
+        // Compute bounding box & normalize scale to 4.65m rally car length
+        const box = new THREE.Box3().setFromObject(model);
+        const size = new THREE.Vector3();
+        const center = new THREE.Vector3();
+        box.getSize(size);
+        box.getCenter(center);
+
+        const maxHoriz = Math.max(size.x, size.z, 0.001);
+        const targetLength = 4.65;
+        const scale = targetLength / maxHoriz;
+
+        const pivot = new THREE.Group();
+        model.position.set(-center.x, -box.min.y, -center.z);
+        pivot.add(model);
+        pivot.scale.setScalar(scale);
+        pivot.updateMatrixWorld(true);
+
+        // Verify orientation so headlights face +Z (down the track)
+        if (frontWheelNode && rearWheelNode) {
+          const fPos = new THREE.Vector3();
+          const rPos = new THREE.Vector3();
+          (frontWheelNode as THREE.Object3D).getWorldPosition(fPos);
+          (rearWheelNode as THREE.Object3D).getWorldPosition(rPos);
+          const dx = fPos.x - rPos.x;
+          const dz = fPos.z - rPos.z;
+          if (Math.abs(dx) > Math.abs(dz)) {
+            pivot.rotation.y = dx > 0 ? -Math.PI / 2 : Math.PI / 2;
+          } else if (dz < 0) {
+            pivot.rotation.y = Math.PI;
+          }
+        } else if (size.x > size.z) {
+          pivot.rotation.y = Math.PI / 2;
+        }
+
+        this.modelContainer.remove(this.placeholder);
+        this.modelContainer.add(pivot);
+        this.modelLoaded = true;
+      },
+      undefined,
+      (err) => {
+        console.error('[RallyCar] Failed to load evo_rally_car.glb:', err);
       }
-    }
-    pos.needsUpdate = true;
-    this.bodyGeo.computeVertexNormals();
+    );
+  }
+
+  public triggerImpactWobble(strength = 1.0): void {
+    this.wobbleStrength = Math.min(1.5, Math.max(this.wobbleStrength, strength));
+    this.wobbleTime = 0;
   }
 
   public repairChassis(): void {
-    const pos = this.bodyGeo.attributes.position;
-    (pos.array as Float32Array).set(this.originalBodyPositions);
-    pos.needsUpdate = true;
-    this.bodyGeo.computeVertexNormals();
+    this.wobbleStrength = 0;
   }
 
   public updateVisuals(
@@ -263,33 +224,40 @@ export class RallyCar {
     isBraking: boolean,
     isDrifting: boolean,
     health: number,
+    overheated: boolean,
     shieldActive: boolean,
     grounded: boolean
   ): void {
-    // Spin wheels & anemometer
-    const wheelSpin = speed * dt * 2.1;
+    // Impact recoil body wobble
+    if (this.wobbleStrength > 0.01) {
+      this.wobbleTime += dt * 28;
+      this.wobbleStrength = Math.max(0, this.wobbleStrength - dt * 2.8);
+      this.modelContainer.rotation.z = Math.sin(this.wobbleTime) * 0.08 * this.wobbleStrength;
+      this.modelContainer.rotation.x = Math.cos(this.wobbleTime * 0.8) * 0.05 * this.wobbleStrength;
+    } else {
+      this.modelContainer.rotation.z *= 0.85;
+      this.modelContainer.rotation.x *= 0.85;
+    }
+
+    // Spin wheels proportionally to speed
+    const wheelSpin = speed * dt * 2.2;
     for (const w of this.wheels) {
       w.rotation.x += wheelSpin;
     }
-    for (const p of this.frontWheelPivots) {
-      p.rotation.y = steerAngle * 0.55;
+    for (const fw of this.frontWheels) {
+      fw.rotation.y = steerAngle * 0.35;
     }
-    this.anemometer.rotation.y += dt * (4 + Math.abs(speed) * 0.45);
 
-    // Flashing storm-chaser lightbar
-    this.lightTimer += dt * 9;
-    const flash = Math.sin(this.lightTimer) > 0;
-    (this.lightbarL.material as THREE.MeshStandardMaterial).emissiveIntensity = flash ? 2.4 : 0.3;
-    (this.lightbarR.material as THREE.MeshStandardMaterial).emissiveIntensity = flash ? 0.3 : 2.4;
+    // Brake light glow
+    const brakeOpacity = isBraking ? 0.95 : 0.32;
+    (this.brakeGlowL.material as THREE.SpriteMaterial).opacity = brakeOpacity;
+    (this.brakeGlowR.material as THREE.SpriteMaterial).opacity = brakeOpacity;
 
-    // Brake lights
-    this.brakeLightMat.emissiveIntensity = isBraking ? 2.8 : 0.5;
-
-    // Nitro jets
+    // Nitro exhaust flames
     this.nitroFlameL.visible = isBoosting;
     this.nitroFlameR.visible = isBoosting;
     if (isBoosting) {
-      const flicker = 0.8 + Math.random() * 0.55;
+      const flicker = 0.75 + Math.random() * 0.65;
       this.nitroFlameL.scale.set(1, 1, flicker);
       this.nitroFlameR.scale.set(1, 1, flicker);
     }
@@ -297,91 +265,94 @@ export class RallyCar {
     // Shield pulse
     this.shieldMesh.visible = shieldActive;
     if (shieldActive) {
-      this.shieldMesh.rotation.y += dt * 1.6;
-      this.shieldMesh.rotation.x += dt * 0.7;
+      this.shieldMesh.rotation.y += dt * 1.5;
     }
 
-    // Spawn dust plumes behind rear tires when moving on ground
-    if (grounded && Math.abs(speed) > 8) {
+    // Volumetric soft desert dust rooster-tail behind rear tires
+    if (grounded && Math.abs(speed) > 7) {
       this.dustTimer += dt;
-      const rate = isDrifting ? 0.025 : 0.055;
-      if (this.dustTimer >= rate) {
+      const interval = isDrifting ? 0.022 : 0.045;
+      if (this.dustTimer >= interval) {
         this.dustTimer = 0;
-        this.spawnParticle(false, isDrifting ? 1.5 : 1.0);
+        this.spawnSoftSprite(false, -0.85, isDrifting ? 1.5 : 1.0);
+        this.spawnSoftSprite(false, 0.85, isDrifting ? 1.5 : 1.0);
       }
     }
 
-    // Spawn dark engine smoke when damaged (<55% health)
-    if (health < 55) {
+    // Engine smoke when damaged or overheated
+    if (health < 50 || overheated) {
       this.smokeTimer += dt;
-      const rate = health < 25 ? 0.04 : 0.09;
-      if (this.smokeTimer >= rate) {
+      const interval = overheated ? 0.045 : 0.095;
+      if (this.smokeTimer >= interval) {
         this.smokeTimer = 0;
-        this.spawnParticle(true, 1.1);
+        this.spawnSoftSprite(true, (Math.random() - 0.5) * 0.6, overheated ? 1.35 : 0.95);
       }
     }
 
-    // Update particles
-    for (let i = this.dustPool.length - 1; i >= 0; i--) {
-      const p = this.dustPool[i];
+    // Update soft sprites
+    for (let i = this.particles.length - 1; i >= 0; i--) {
+      const p = this.particles[i];
       p.life += dt;
       if (p.life >= p.maxLife) {
-        this.scene.remove(p.mesh);
-        this.dustPool.splice(i, 1);
+        this.scene.remove(p.sprite);
+        (p.sprite.material as THREE.SpriteMaterial).dispose();
+        this.particles.splice(i, 1);
         continue;
       }
-      p.mesh.position.addScaledVector(p.vel, dt);
       const t = p.life / p.maxLife;
-      const s = 0.6 + t * 2.4;
-      p.mesh.scale.setScalar(s);
-      p.mesh.rotation.x += dt * 2;
-      p.mesh.rotation.y += dt * 1.6;
+      p.sprite.position.addScaledVector(p.vel, dt);
+      const s = THREE.MathUtils.lerp(p.startScale, p.endScale, t);
+      p.sprite.scale.set(s, s, 1);
+      (p.sprite.material as THREE.SpriteMaterial).opacity = p.baseOpacity * (1 - t);
     }
   }
 
-  private spawnParticle(isSmoke: boolean, scale: number): void {
-    if (this.dustPool.length > 55) return;
-    const mesh = new THREE.Mesh(this.dustGeo, isSmoke ? this.smokeMat : this.dustMat);
-    const localOffset = isSmoke
-      ? new THREE.Vector3((Math.random() - 0.5) * 0.6, 1.4, 1.5)
-      : new THREE.Vector3((Math.random() > 0.5 ? 1 : -1) * 1.05, 0.35, -1.9);
+  private spawnSoftSprite(isSmoke: boolean, sideX: number, scaleMult: number): void {
+    if (this.particles.length > 90) return;
+    const mat = new THREE.SpriteMaterial({
+      map: isSmoke ? this.smokeTex : this.dustTex,
+      transparent: true,
+      opacity: isSmoke ? 0.65 : 0.48,
+      depthWrite: false,
+    });
+    const sprite = new THREE.Sprite(mat);
 
-    const worldPos = localOffset.applyMatrix4(this.root.matrixWorld);
-    mesh.position.copy(worldPos);
-    mesh.scale.setScalar(scale * 0.55);
-    this.scene.add(mesh);
+    const localPos = isSmoke
+      ? new THREE.Vector3(sideX, 1.15, 1.45)
+      : new THREE.Vector3(sideX, 0.35, -1.95);
+    localPos.applyMatrix4(this.root.matrixWorld);
+    sprite.position.copy(localPos);
 
-    this.dustPool.push({
-      mesh,
+    const startScale = (isSmoke ? 0.85 : 1.1) * scaleMult;
+    sprite.scale.set(startScale, startScale, 1);
+    this.scene.add(sprite);
+
+    this.particles.push({
+      sprite,
       vel: new THREE.Vector3(
-        (Math.random() - 0.5) * 3.5,
-        isSmoke ? 4.5 + Math.random() * 2.5 : 1.8 + Math.random() * 2.2,
-        (Math.random() - 0.5) * 2.5
+        (Math.random() - 0.5) * 2.8,
+        isSmoke ? 3.8 + Math.random() * 2.0 : 1.4 + Math.random() * 1.8,
+        (Math.random() - 0.5) * 2.2
       ),
       life: 0,
-      maxLife: isSmoke ? 0.75 : 0.55,
+      maxLife: isSmoke ? 0.85 : 0.65,
+      startScale,
+      endScale: startScale * 3.1,
+      baseOpacity: isSmoke ? 0.65 : 0.45,
     });
   }
 
-  private createNumberDecalTexture(): THREE.CanvasTexture {
+  private createSoftCloudTexture(innerColor: string, outerColor: string): THREE.CanvasTexture {
     const canvas = document.createElement('canvas');
-    canvas.width = 256;
-    canvas.height = 256;
+    canvas.width = 128;
+    canvas.height = 128;
     const ctx = canvas.getContext('2d')!;
-    ctx.fillStyle = '#d92626';
-    ctx.fillRect(0, 0, 256, 256);
-
-    // Racing stripe + #17 badge
-    ctx.fillStyle = '#fef08a';
-    ctx.fillRect(0, 106, 256, 44);
-    ctx.fillStyle = '#18181b';
-    ctx.fillRect(88, 78, 80, 100);
-    ctx.fillStyle = '#ffffff';
-    ctx.font = '900 56px system-ui, sans-serif';
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillText('17', 128, 128);
-
+    const grad = ctx.createRadialGradient(64, 64, 6, 64, 64, 62);
+    grad.addColorStop(0, innerColor);
+    grad.addColorStop(0.55, innerColor.replace(/[\d.]+\)$/, '0.35)'));
+    grad.addColorStop(1, outerColor);
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, 128, 128);
     return new THREE.CanvasTexture(canvas);
   }
 }

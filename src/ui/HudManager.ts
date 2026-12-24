@@ -1,13 +1,13 @@
 import { ACTION_META } from '../config/gameConfig';
 import type { ChaosAction, GameStats, SaboteurEntry } from '../types/events';
 
-const STORAGE_KEY = 'desert_flood_rally_stats_v1';
+const STORAGE_KEY = 'desert_flood_rally_stats_v2';
 
 export class HudManager {
   public stats: GameStats;
 
-  private readonly statAttempt = document.getElementById('stat-attempt')!;
   private readonly statBest = document.getElementById('stat-best')!;
+  private readonly statPushbacks = document.getElementById('stat-pushbacks')!;
   private readonly statWins = document.getElementById('stat-wins')!;
   private readonly biomeName = document.getElementById('biome-name')!;
   private readonly distanceText = document.getElementById('distance-text')!;
@@ -18,6 +18,8 @@ export class HudManager {
   private readonly floodProxBar = document.getElementById('flood-proximity-bar')!;
   private readonly floodDist = document.getElementById('flood-distance')!;
   private readonly dangerVignette = document.getElementById('danger-vignette')!;
+  private readonly waterVignette = document.getElementById('water-vignette')!;
+  private readonly deltaPopup = document.getElementById('delta-popup')!;
   private readonly speedVal = document.getElementById('speed-val')!;
   private readonly nitroBar = document.getElementById('nitro-bar')!;
   private readonly healthBar = document.getElementById('health-bar')!;
@@ -30,34 +32,33 @@ export class HudManager {
 
   private readonly startOverlay = document.getElementById('start-overlay')!;
   private readonly endOverlay = document.getElementById('end-overlay')!;
-  private readonly endKicker = document.getElementById('end-kicker')!;
-  private readonly endTitle = document.getElementById('end-title')!;
-  private readonly endReason = document.getElementById('end-reason')!;
   private readonly endDist = document.getElementById('end-dist')!;
-  private readonly endBest = document.getElementById('end-best')!;
-  private readonly endAttempt = document.getElementById('end-attempt')!;
-  private readonly autoRestartMsg = document.getElementById('auto-restart-msg')!;
+  private readonly endPushbacks = document.getElementById('end-pushbacks')!;
+  private readonly endWins = document.getElementById('end-wins')!;
 
   private bannerTimeout: ReturnType<typeof setTimeout> | null = null;
+  private deltaTimeout: ReturnType<typeof setTimeout> | null = null;
 
   constructor() {
     this.stats = this.loadStats();
     this.renderStats();
   }
 
-  public recordNewAttempt(): void {
-    this.stats.attempts += 1;
+  public recordPushback(): void {
+    this.stats.pushbacks += 1;
     this.saveStats();
     this.renderStats();
   }
 
-  public updateBestDistance(meters: number): void {
+  public updateBestDistance(meters: number): boolean {
     const rounded = Math.floor(meters);
     if (rounded > this.stats.bestDistance) {
       this.stats.bestDistance = rounded;
       this.saveStats();
       this.renderStats();
+      return true;
     }
+    return false;
   }
 
   public recordWin(): void {
@@ -72,38 +73,33 @@ export class HudManager {
 
   public hideEndScreen(): void {
     this.endOverlay.classList.add('hidden');
-    this.autoRestartMsg.classList.add('hidden');
   }
 
-  public showEndScreen(params: {
-    victory: boolean;
-    distance: number;
-    reason: string;
-    autoRestart: boolean;
-  }): void {
-    this.updateBestDistance(params.distance);
+  public showVictoryScreen(distance: number): void {
+    this.updateBestDistance(distance);
     this.endOverlay.classList.remove('hidden');
+    this.endDist.textContent = `${Math.floor(distance).toLocaleString()} m`;
+    this.endPushbacks.textContent = String(this.stats.pushbacks);
+    this.endWins.textContent = String(this.stats.wins);
+  }
 
-    if (params.victory) {
-      this.endKicker.textContent = '¡1 EN 100 LOGRADO! LLEGASTE AL ARCA';
-      this.endKicker.className = 'modal-kicker victory';
-      this.endTitle.textContent = '¡VICTORIA ÉPICA!';
-    } else {
-      this.endKicker.textContent = 'TRAGADO POR EL DILUVIO';
-      this.endKicker.className = 'modal-kicker danger';
-      this.endTitle.textContent = 'INTENTO FALLIDO';
-    }
+  public setWaterSplash(active: boolean): void {
+    this.waterVignette.classList.toggle('active', active);
+  }
 
-    this.endReason.textContent = params.reason;
-    this.endDist.textContent = `${Math.floor(params.distance).toLocaleString()} m`;
-    this.endBest.textContent = `${this.stats.bestDistance.toLocaleString()} m`;
-    this.endAttempt.textContent = `#${this.stats.attempts}`;
+  public showDeltaPopup(text: string, isAlly = false): void {
+    this.deltaPopup.textContent = text;
+    this.deltaPopup.classList.remove('hidden', 'ally');
+    if (isAlly) this.deltaPopup.classList.add('ally');
 
-    if (params.autoRestart) {
-      this.autoRestartMsg.classList.remove('hidden');
-    } else {
-      this.autoRestartMsg.classList.add('hidden');
-    }
+    this.deltaPopup.style.animation = 'none';
+    void this.deltaPopup.offsetWidth;
+    this.deltaPopup.style.animation = '';
+
+    if (this.deltaTimeout) clearTimeout(this.deltaTimeout);
+    this.deltaTimeout = setTimeout(() => {
+      this.deltaPopup.classList.add('hidden');
+    }, 2200);
   }
 
   public showAlertBanner(action: ChaosAction): void {
@@ -114,7 +110,6 @@ export class HudManager {
     this.alertBanner.classList.remove('hidden', 'ally');
     if (action.isAlly) this.alertBanner.classList.add('ally');
 
-    // Re-trigger animation
     this.alertBanner.style.animation = 'none';
     void this.alertBanner.offsetWidth;
     this.alertBanner.style.animation = '';
@@ -122,7 +117,7 @@ export class HudManager {
     if (this.bannerTimeout) clearTimeout(this.bannerTimeout);
     this.bannerTimeout = setTimeout(() => {
       this.alertBanner.classList.add('hidden');
-    }, 2600);
+    }, 2400);
   }
 
   public updateTelemetry(params: {
@@ -176,8 +171,8 @@ export class HudManager {
   }
 
   private renderStats(): void {
-    this.statAttempt.textContent = `INTENTO #${this.stats.attempts}`;
-    this.statBest.textContent = `RÉCORD: ${this.stats.bestDistance.toLocaleString()}m`;
+    this.statBest.textContent = `MÁX: ${this.stats.bestDistance.toLocaleString()}m`;
+    this.statPushbacks.textContent = `RETROCESOS: ${this.stats.pushbacks}`;
     this.statWins.textContent = `🏆 ${this.stats.wins}`;
   }
 
@@ -187,7 +182,7 @@ export class HudManager {
       if (raw) {
         const parsed = JSON.parse(raw) as Partial<GameStats>;
         return {
-          attempts: Number(parsed.attempts || 0),
+          pushbacks: Number(parsed.pushbacks || 0),
           bestDistance: Number(parsed.bestDistance || 0),
           wins: Number(parsed.wins || 0),
         };
@@ -195,7 +190,7 @@ export class HudManager {
     } catch {
       // Ignore storage error
     }
-    return { attempts: 0, bestDistance: 0, wins: 0 };
+    return { pushbacks: 0, bestDistance: 0, wins: 0 };
   }
 
   private saveStats(): void {

@@ -36,6 +36,8 @@ export interface ChaosCallbacks {
   onBanner: (action: ChaosAction) => void;
   onShake: (amount: number) => void;
   onEventLogged: (ev: LiveEvent) => void;
+  onPushbackPopup: (text: string, isAlly?: boolean) => void;
+  onPushbackRecorded: () => void;
 }
 
 export class ChaosDirector {
@@ -90,7 +92,6 @@ export class ChaosDirector {
     this.callbacks.onEventLogged(ev);
     const meta = ACTION_META[ev.action];
 
-    // Merge rapid identical lightning gifts into chain lightning
     if (ev.action === 'lightning' && this.recentLightningTimer > 0) {
       this.recentLightningCombo++;
     } else if (ev.action === 'lightning') {
@@ -117,7 +118,6 @@ export class ChaosDirector {
       timestamp: Date.now(),
     };
 
-    // Cap queue to prevent backlog lag during massive gift storms
     if (this.queue.length >= 16) {
       this.queue.sort((a, b) => b.priority - a.priority);
       this.queue.pop();
@@ -125,7 +125,6 @@ export class ChaosDirector {
     this.queue.push(action);
     this.queue.sort((a, b) => b.priority - a.priority);
 
-    // Track sabotage leaderboard (non-ally events)
     if (!meta.isAlly) {
       const pts = Math.max(10, (ev.coinValue || 1) * 5);
       const existing = this.saboteurMap.get(ev.username);
@@ -172,7 +171,6 @@ export class ChaosDirector {
     const preset = DIFFICULTY_PRESETS[this.difficulty];
     if (this.recentLightningTimer > 0) this.recentLightningTimer -= dt;
 
-    // Apocalypse F5 state
     if (this.apocalypseTimer > 0) {
       this.apocalypseTimer = Math.max(0, this.apocalypseTimer - dt);
       sky.setApocalypse(this.apocalypseTimer > 0);
@@ -183,7 +181,6 @@ export class ChaosDirector {
       sky.setApocalypse(false);
     }
 
-    // Optional Auto-Live Bot simulating realistic TikTok viewers
     if (this.botEnabled) {
       this.botTimer -= dt;
       if (this.botTimer <= 0) {
@@ -194,11 +191,10 @@ export class ChaosDirector {
       }
     }
 
-    // Natural biome hazards scaling toward the final 2 km (1-in-100 endgame intensity)
     const biome = getBiomeForZ(physics.position.z, track.getTrackLength());
     this.ambientTimer -= dt;
     if (this.ambientTimer <= 0) {
-      this.ambientTimer = Math.max(2.2, 6.8 - biome.ambientHazardRate * 14);
+      this.ambientTimer = Math.max(2.4, 7.0 - biome.ambientHazardRate * 14);
       if (Math.random() < biome.ambientHazardRate + 0.25) {
         const rand = Math.random();
         if (rand < 0.45) {
@@ -217,7 +213,6 @@ export class ChaosDirector {
       }
     }
 
-    // Process queued ChaosActions smoothly
     if (this.processCooldown > 0) this.processCooldown -= dt;
     if (this.queue.length > 0 && this.processCooldown <= 0) {
       const next = this.queue.shift()!;
@@ -225,7 +220,7 @@ export class ChaosDirector {
       this.processCooldown = 0.55;
     }
 
-    // Update Tornadoes
+    // Update Tornadoes -> violent backward launch on capture!
     for (let i = this.tornadoes.length - 1; i >= 0; i--) {
       const t = this.tornadoes[i];
       if (!t.active) {
@@ -238,26 +233,24 @@ export class ChaosDirector {
         (z) => track.getTrackCenterX(z),
         (x, z) => track.getGroundHeight(x, z)
       );
-      if (res.force.lengthSq() > 0.001) {
+      if (!physics.isBeingPushedBack() && res.force.lengthSq() > 0.001) {
         physics.velocity.add(res.force);
         this.callbacks.onShake(0.18);
       }
-      if (res.damage > 0) {
-        const took = physics.applyImpulse(
-          new THREE.Vector3((Math.random() - 0.5) * 9, 5.5, -5),
-          res.damage * preset.damageMultiplier,
-          res.spin * 10
-        );
-        if (took) {
+      if (res.captured && !physics.isBeingPushedBack()) {
+        const lost = physics.startPushback(res.pushbackMeters, 1.65, 'tornado');
+        if (lost > 0) {
           this.lastAttacker = `@${t.username} (Tornado)`;
-          car.dentAt(new THREE.Vector3((Math.random() - 0.5) * 1.4, 0.9, (Math.random() - 0.5) * 2), 1.1);
-          this.sound.playCrash(0.8);
-          this.callbacks.onShake(0.65);
+          car.triggerImpactWobble(1.3);
+          this.sound.playCrash(1.1);
+          this.callbacks.onShake(0.95);
+          this.callbacks.onPushbackPopup(`🌪️ -${lost} m (@${t.username})`);
+          this.callbacks.onPushbackRecorded();
         }
       }
     }
 
-    // Update Lightning Strikes
+    // Update Lightning Strikes -> backward shock knockback!
     for (let i = this.lightnings.length - 1; i >= 0; i--) {
       const l = this.lightnings[i];
       if (!l.active) {
@@ -268,33 +261,35 @@ export class ChaosDirector {
       if (res.justStruck) {
         sky.triggerFlash(1.0);
         this.sound.playThunderStrike();
-        this.callbacks.onShake(res.hitPlayer ? 1.15 : 0.35);
+        this.callbacks.onShake(res.hitPlayer ? 1.1 : 0.35);
       }
-      if (res.hitPlayer) {
-        const took = physics.applyImpulse(res.impulse, 18 * preset.damageMultiplier, 2.4);
-        if (took) {
+      if (res.hitPlayer && !physics.isBeingPushedBack()) {
+        const lost = physics.startPushback(75 + Math.round(Math.random() * 35), 1.05, 'lightning');
+        if (lost > 0) {
           this.lastAttacker = `@${l.username} (Rayo)`;
-          car.dentAt(new THREE.Vector3(0, 1.1, 0.8), 1.5);
-          this.sound.playCrash(1.1);
+          car.triggerImpactWobble(1.4);
+          this.sound.playCrash(1.0);
+          this.callbacks.onPushbackPopup(`⚡ -${lost} m (@${l.username})`);
+          this.callbacks.onPushbackRecorded();
         }
       }
     }
 
     // Update Boulders & Oil Slicks
     const hazRes = this.hazards.update(dt, physics.position, (x, z) => track.getGroundHeight(x, z));
-    if (hazRes.boulderHit.hit) {
-      const took = physics.applyImpulse(hazRes.boulderHit.impulse, 15 * preset.damageMultiplier, 1.8);
+    if (hazRes.boulderHit.hit && !physics.isBeingPushedBack()) {
+      const took = physics.applyImpulse(hazRes.boulderHit.impulse, 16 * preset.damageMultiplier, 1.8);
       if (took) {
         this.lastAttacker = `@${hazRes.boulderHit.username} (Roca)`;
-        car.dentAt(new THREE.Vector3(0, 0.85, 1.9), 1.4);
+        car.triggerImpactWobble(1.2);
         this.sound.playCrash(1.0);
-        this.callbacks.onShake(0.85);
+        this.callbacks.onShake(0.8);
       }
     }
-    if (hazRes.oilHit.hit) {
-      physics.applyOilSlip(2.5);
+    if (hazRes.oilHit.hit && !physics.isBeingPushedBack()) {
+      physics.applyOilSlip(2.4);
       this.lastAttacker = `@${hazRes.oilHit.username} (Aceite)`;
-      this.callbacks.onShake(0.35);
+      this.callbacks.onShake(0.32);
     }
   }
 
@@ -351,7 +346,7 @@ export class ChaosDirector {
         const dir = Math.random() > 0.5 ? 1 : -1;
         physics.applyCrosswind(dir * 12, 2.2);
         flood.bumpForward(3.5);
-        this.callbacks.onShake(0.25);
+        this.callbacks.onShake(0.22);
         break;
       }
       case 'tsunami_surge': {
@@ -380,25 +375,29 @@ export class ChaosDirector {
       case 'ally_nitro': {
         physics.applyAllyNitro(60);
         this.sound.playAllyBuff();
+        this.callbacks.onPushbackPopup('🚀 +TURBO ALIADO!', true);
         break;
       }
       case 'ally_repair': {
-        physics.applyAllyRepair(50);
+        physics.applyAllyRepair(55);
         car.repairChassis();
         this.sound.playAllyBuff();
+        this.callbacks.onPushbackPopup('🔧 +REPARADO!', true);
         break;
       }
       case 'ally_shield': {
         physics.applyAllyShield(6.5);
         this.sound.playAllyBuff();
+        this.callbacks.onPushbackPopup('🛡️ ESCUDO 6s!', true);
         break;
       }
       case 'ally_supercharge': {
         physics.applyAllyNitro(80);
-        physics.applyAllyRepair(60);
-        physics.applyAllyShield(6.0);
+        physics.applyAllyRepair(70);
+        physics.applyAllyShield(6.5);
         car.repairChassis();
         this.sound.playAllyBuff();
+        this.callbacks.onPushbackPopup('💖 SUPERCARGA ALIADA!', true);
         break;
       }
     }
@@ -410,7 +409,7 @@ export class ChaosDirector {
     username: string,
     extraZ = 0
   ): void {
-    const leadZ = physics.position.z + Math.max(24, physics.speed * 0.85) + extraZ;
+    const leadZ = physics.position.z + Math.max(26, physics.speed * 0.85) + extraZ;
     const targetX =
       THREE.MathUtils.lerp(physics.position.x, track.getTrackCenterX(leadZ), 0.45) +
       (Math.random() - 0.5) * 6;
@@ -446,26 +445,25 @@ export class ChaosDirector {
     let giftName: string | undefined;
     let coinValue = 1;
 
-    // Endgame panic: viewers send bigger gifts when streamer nears 70%+!
     const panicBonus = progress > 0.65 ? 0.14 : 0;
 
-    if (r < 0.14) {
+    if (r < 0.15) {
       action = Math.random() < 0.55 ? 'ally_nitro' : 'ally_supercharge';
       giftName = 'Heart Me';
       coinValue = 10;
-    } else if (r < 0.34) {
+    } else if (r < 0.35) {
       action = 'gust_surge';
       source = 'like';
       coinValue = 1;
-    } else if (r < 0.56) {
+    } else if (r < 0.57) {
       action = 'lightning';
       giftName = 'Rosa';
       coinValue = 1;
-    } else if (r < 0.72 - panicBonus * 0.5) {
+    } else if (r < 0.73 - panicBonus * 0.5) {
       action = Math.random() < 0.5 ? 'boulder' : 'oil_slick';
       source = 'comment';
       coinValue = 2;
-    } else if (r < 0.89 - panicBonus) {
+    } else if (r < 0.90 - panicBonus) {
       action = 'tornado';
       giftName = 'Dona';
       coinValue = 30;

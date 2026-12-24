@@ -17,29 +17,27 @@ const appEl = document.getElementById('app')!;
 const stageWrapper = document.getElementById('stage-wrapper')!;
 const canvas = document.getElementById('game-canvas') as HTMLCanvasElement;
 
-// Three.js Renderer & Scene
+// Three.js Renderer & Scene (PBR ACES Filmic + 2048 Soft Shadows)
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
 renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
-renderer.toneMappingExposure = 1.1;
+renderer.toneMappingExposure = 1.05;
 
 const scene = new THREE.Scene();
-const camera = new THREE.PerspectiveCamera(64, 9 / 16, 0.5, 650);
+const camera = new THREE.PerspectiveCamera(64, 9 / 16, 0.4, 650);
 
 // Core Systems
 const sound = new SoundEngine();
-const sky = new SkyAtmosphere(scene);
+const sky = new SkyAtmosphere(scene, renderer);
 const track = new DesertTrack(scene, DEFAULT_TRACK_LENGTH);
 const flood = new FloodWall(scene);
 const car = new RallyCar(scene);
 const physics = new VehiclePhysics();
 const hud = new HudManager();
 
-let gameState: 'title' | 'playing' | 'ended' = 'title';
-let autoRestartEnabled = false;
-let autoRestartTimer: ReturnType<typeof setTimeout> | null = null;
+let gameState: 'title' | 'playing' | 'victory' = 'title';
 let cameraShake = 0;
 
 const chaos = new ChaosDirector(scene, sound, {
@@ -48,6 +46,8 @@ const chaos = new ChaosDirector(scene, sound, {
     cameraShake = Math.max(cameraShake, amount);
   },
   onEventLogged: (ev) => simPanel.appendLog(ev),
+  onPushbackPopup: (text, isAlly) => hud.showDeltaPopup(text, isAlly),
+  onPushbackRecorded: () => hud.recordPushback(),
 });
 chaos.botEnabled = true;
 
@@ -71,15 +71,16 @@ const simPanel = new SimulatorPanel({
   onBotToggle: (enabled) => {
     chaos.botEnabled = enabled;
   },
-  onAutoRestartToggle: (enabled) => {
-    autoRestartEnabled = enabled;
-  },
   onDifficultyChange: (profile) => {
     chaos.difficulty = profile;
   },
   onTrackLengthChange: (len) => {
     track.setTrackLength(len);
-    resetRun(gameState === 'playing');
+    resetRun();
+  },
+  onManualReset: () => {
+    sound.unlock();
+    startGame();
   },
   onConnectOffline: () => liveClient.setOffline(),
   onConnectTikFinityDirect: () => liveClient.connectTikFinityDirect(),
@@ -118,7 +119,7 @@ window.addEventListener('keydown', (e) => {
     return;
   }
 
-  if (e.code === 'KeyR' && gameState === 'ended') {
+  if (e.code === 'KeyR' && gameState === 'victory') {
     startGame();
     return;
   }
@@ -171,58 +172,40 @@ function resizeRenderer(): void {
   const h = Math.max(1, Math.floor(rect.height));
   renderer.setSize(w, h, false);
   camera.aspect = w / h;
-  camera.fov = w < h ? 72 : 62;
+  camera.fov = w < h ? 68 : 58;
   camera.updateProjectionMatrix();
 }
 
 window.addEventListener('resize', resizeRenderer);
 resizeRenderer();
 
-function resetRun(countAttempt: boolean): void {
-  if (autoRestartTimer) {
-    clearTimeout(autoRestartTimer);
-    autoRestartTimer = null;
-  }
+function resetRun(): void {
   physics.reset(track);
   car.repairChassis();
-  flood.reset();
+  flood.reset(physics.position.z);
   chaos.reset();
+  hud.setWaterSplash(false);
   track.update(physics.position.z);
-  if (countAttempt) hud.recordNewAttempt();
+  track.updateRecordBeacon(hud.stats.bestDistance);
 }
 
 function startGame(): void {
   hud.hideStartScreen();
   hud.hideEndScreen();
-  resetRun(true);
+  resetRun();
   gameState = 'playing';
 }
 
-function endGame(victory: boolean, reason: string): void {
-  if (gameState === 'ended') return;
-  gameState = 'ended';
-  if (victory) {
-    hud.recordWin();
-    sound.playVictory();
-  } else {
-    sound.playGameOver();
-  }
-  hud.showEndScreen({
-    victory,
-    distance: physics.position.z,
-    reason,
-    autoRestart: autoRestartEnabled,
-  });
-
-  if (autoRestartEnabled) {
-    autoRestartTimer = setTimeout(() => {
-      if (gameState === 'ended') startGame();
-    }, 3000);
-  }
+function triggerVictory(): void {
+  if (gameState === 'victory') return;
+  gameState = 'victory';
+  hud.recordWin();
+  sound.playVictory();
+  hud.showVictoryScreen(physics.position.z);
 }
 
 // Initialize world for live animated title background
-resetRun(false);
+resetRun();
 const clock = new THREE.Clock();
 const camTargetPos = new THREE.Vector3();
 const camLookAt = new THREE.Vector3();
@@ -249,31 +232,55 @@ function animate(): void {
       cameraShake = Math.max(cameraShake, 0.25);
     }
 
+    if (res.pushbackJustEnded) {
+      // Keep Flood threateningly behind the car after washback/pushback so gameplay flows non-stop!
+      flood.setBehindPlayer(physics.position.z, 76);
+      hud.setWaterSplash(false);
+    }
+
     const preset = DIFFICULTY_PRESETS[chaos.difficulty];
-    flood.update(
-      dt,
-      physics.position.x,
-      physics.position.z,
-      track.getTrackLength(),
-      preset.floodBaseSpeed,
-      preset.floodMaxSpeed,
-      preset.floodRubberBandSpeed
-    );
+    if (!physics.isBeingPushedBack()) {
+      flood.update(
+        dt,
+        physics.position.x,
+        physics.position.z,
+        track.getTrackLength(),
+        preset.floodBaseSpeed,
+        preset.floodMaxSpeed,
+        preset.floodRubberBandSpeed
+      );
+    } else {
+      // Keep flood visual rolling smoothly during washback
+      flood.update(dt, physics.position.x, physics.position.z, track.getTrackLength(), 0, 0, 0);
+    }
 
     chaos.update(dt, true, physics, car, track, flood, sky);
 
-    // Check Win / Loss conditions
-    if (physics.position.z >= track.getTrackLength()) {
-      endGame(true, '¡Sobreviviste al caos del chat y alcanzaste El Arca!');
-    } else if (flood.z >= physics.position.z - 2.2) {
-      endGame(false, `Alcanzado por el Diluvio · Último golpe: ${chaos.lastAttacker}`);
-    } else if (physics.health <= 0) {
-      endGame(false, `Motor destruido · Último golpe: ${chaos.lastAttacker}`);
+    // Flood Catch-Up = Dramatic Washback (NO Game Over / Restart!)
+    if (!physics.isBeingPushedBack() && flood.z >= physics.position.z - 2.2) {
+      const washMeters = 280 + Math.round(Math.random() * 190);
+      const lost = physics.startPushback(washMeters, 1.75, 'flood');
+      hud.setWaterSplash(true);
+      hud.recordPushback();
+      hud.showDeltaPopup(
+        lost > 0
+          ? `🌊 ARRASTRADO -${lost} m (${chaos.lastAttacker})`
+          : `🌊 EMPUJADO AL INICIO!`
+      );
+      car.triggerImpactWobble(1.5);
+      sound.playCrash(1.25);
+      cameraShake = Math.max(cameraShake, 1.25);
     }
 
-    hud.updateBestDistance(physics.position.z);
+    // Only Victory ends the run (reaching 10,000m El Arca!)
+    if (physics.position.z >= track.getTrackLength()) {
+      triggerVictory();
+    }
+
+    if (hud.updateBestDistance(physics.position.z)) {
+      track.updateRecordBeacon(hud.stats.bestDistance);
+    }
   } else if (gameState === 'title') {
-    // Subtle idle preview animation on title screen
     flood.update(dt, physics.position.x, physics.position.z, track.getTrackLength(), 0, 0, 0);
   }
 
@@ -293,14 +300,17 @@ function animate(): void {
     input.backward,
     physics.isDrifting,
     physics.health,
+    physics.overheatTimer > 0,
     physics.shieldTimer > 0,
     physics.grounded
   );
 
-  // Dynamic 3rd-person arcade chase camera (Too Close style)
-  const forwardVec = new THREE.Vector3(Math.sin(physics.heading), 0, Math.cos(physics.heading));
-  const followDist = physics.isBoosting ? 12.2 : 10.6;
-  const followHeight = appEl.classList.contains('mode-vertical') ? 5.6 : 4.8;
+  // Cinematic low rally chase camera (showcases the Mitsubishi Evo heroically!)
+  const isVertical = appEl.classList.contains('mode-vertical');
+  const camHeading = physics.isBeingPushedBack() ? 0 : physics.heading;
+  const forwardVec = new THREE.Vector3(Math.sin(camHeading), 0, Math.cos(camHeading));
+  const followDist = (isVertical ? 7.4 : 6.5) + (physics.isBoosting ? 1.1 : 0) + (physics.isBeingPushedBack() ? 3.5 : 0);
+  const followHeight = (isVertical ? 2.9 : 2.55) + (physics.isBeingPushedBack() ? 2.2 : 0);
 
   camTargetPos
     .copy(physics.position)
@@ -309,23 +319,20 @@ function animate(): void {
 
   camera.position.lerp(camTargetPos, Math.min(1, dt * 8.5));
 
-  // Camera shake on thunder/impacts
   if (cameraShake > 0.005) {
-    camera.position.x += (Math.random() - 0.5) * cameraShake * 1.4;
-    camera.position.y += (Math.random() - 0.5) * cameraShake * 1.1;
+    camera.position.x += (Math.random() - 0.5) * cameraShake * 1.25;
+    camera.position.y += (Math.random() - 0.5) * cameraShake * 0.95;
     cameraShake = Math.max(0, cameraShake - dt * 2.6);
   }
 
-  // Dynamic FOV punch when boosting
-  const baseFov = appEl.classList.contains('mode-vertical') ? 72 : 62;
-  const targetFov = baseFov + (physics.isBoosting ? 11 : Math.min(6, physics.speed * 0.1));
+  const baseFov = isVertical ? 68 : 58;
+  const targetFov = baseFov + (physics.isBoosting ? 10 : Math.min(5, physics.speed * 0.08));
   camera.fov += (targetFov - camera.fov) * Math.min(1, dt * 6);
   camera.updateProjectionMatrix();
 
-  camLookAt.copy(physics.position).addScaledVector(forwardVec, 14).add(new THREE.Vector3(0, 1.8, 0));
+  camLookAt.copy(physics.position).addScaledVector(forwardVec, 15).add(new THREE.Vector3(0, 1.35, 0));
   camera.lookAt(camLookAt);
 
-  // Continuous Web Audio + HUD update
   sound.updateContinuous(
     physics.speed,
     physics.isBoosting,

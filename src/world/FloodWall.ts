@@ -10,17 +10,16 @@ const FLOOD_VERTEX_SHADER = `
     vUv = uv;
     vec3 pos = position;
 
-    // Towering curling tsunami crest profile
     float h = clamp(uv.y, 0.0, 1.0);
-    float waveCurl = sin(h * 3.14159) * 7.5 + pow(h, 2.0) * 6.0;
+    float waveCurl = sin(h * 3.14159) * 8.5 + pow(h, 2.1) * 7.5;
     float turbulence =
-      sin(pos.x * 0.09 + uTime * 3.2) * 2.4 +
-      cos(pos.x * 0.21 - uTime * 4.5 + h * 5.0) * 1.4;
+      sin(pos.x * 0.08 + uTime * 3.2) * 2.6 +
+      cos(pos.x * 0.19 - uTime * 4.4 + h * 5.0) * 1.6;
 
-    pos.z += waveCurl + turbulence * (0.4 + h * 0.8);
-    pos.y += sin(pos.x * 0.06 + uTime * 2.6) * (1.8 + uSurge * 2.5) * h;
+    pos.z += waveCurl + turbulence * (0.4 + h * 0.85);
+    pos.y += sin(pos.x * 0.055 + uTime * 2.5) * (2.0 + uSurge * 2.8) * h;
 
-    vCrest = smoothstep(0.62, 0.98, h) + clamp(turbulence * 0.12, 0.0, 0.3);
+    vCrest = smoothstep(0.58, 0.98, h) + clamp(turbulence * 0.12, 0.0, 0.3);
     gl_Position = projectionMatrix * modelViewMatrix * vec4(pos, 1.0);
   }
 `;
@@ -48,40 +47,39 @@ const FLOOD_FRAGMENT_SHADER = `
 
   void main() {
     vec2 uv = vUv;
-    float n1 = noise(vec2(uv.x * 18.0 + uTime * 0.6, uv.y * 8.0 - uTime * 2.2));
-    float n2 = noise(vec2(uv.x * 36.0 - uTime * 1.2, uv.y * 16.0 - uTime * 3.4));
-    float foamNoise = n1 * 0.6 + n2 * 0.4;
+    float n1 = noise(vec2(uv.x * 20.0 + uTime * 0.65, uv.y * 9.0 - uTime * 2.4));
+    float n2 = noise(vec2(uv.x * 42.0 - uTime * 1.3, uv.y * 18.0 - uTime * 3.8));
+    float foamNoise = n1 * 0.58 + n2 * 0.42;
 
-    vec3 muddyBase = vec3(0.08, 0.17, 0.21);
-    vec3 deepTeal = vec3(0.05, 0.27, 0.34);
-    vec3 surgeTint = vec3(0.12, 0.45, 0.56);
-    vec3 foamColor = vec3(0.84, 0.91, 0.94);
+    // Realistic muddy desert flash-flood torrent (dark silty brown-teal + churning whitewater)
+    vec3 muddyBase = vec3(0.14, 0.13, 0.11);
+    vec3 deepTorrent = vec3(0.07, 0.19, 0.22);
+    vec3 surgeTint = vec3(0.10, 0.30, 0.36);
+    vec3 foamColor = vec3(0.84, 0.87, 0.88);
 
-    vec3 col = mix(muddyBase, deepTeal, uv.y);
+    vec3 col = mix(muddyBase, deepTorrent, smoothstep(0.05, 0.75, uv.y));
     col = mix(col, surgeTint, uSurge * 0.45);
 
-    // Churning whitewater foam at base & crest
-    float baseFoam = (1.0 - smoothstep(0.0, 0.22, uv.y)) * smoothstep(0.32, 0.72, foamNoise);
-    float topFoam = smoothstep(0.55, 0.95, vCrest) * smoothstep(0.25, 0.75, foamNoise);
-    float streaks = smoothstep(0.68, 0.9, foamNoise) * 0.4;
+    float baseFoam = (1.0 - smoothstep(0.0, 0.25, uv.y)) * smoothstep(0.28, 0.68, foamNoise);
+    float topFoam = smoothstep(0.52, 0.94, vCrest) * smoothstep(0.22, 0.72, foamNoise);
+    float streaks = smoothstep(0.66, 0.88, foamNoise) * 0.45;
 
     col = mix(col, foamColor, clamp(baseFoam + topFoam + streaks, 0.0, 0.95));
-    gl_FragColor = vec4(col, 0.96);
+    gl_FragColor = vec4(col, 0.97);
   }
 `;
 
 export class FloodWall {
   public readonly group: THREE.Group;
   public z = -85;
-  public currentSpeed = 35;
+  public currentSpeed = 34;
   public surgeTimer = 0;
 
   private readonly uniforms: {
     uTime: { value: number };
     uSurge: { value: number };
   };
-  private readonly sprayPoints: THREE.Points;
-  private readonly sprayPositions: Float32Array;
+  private readonly mistSprites: Array<{ sprite: THREE.Sprite; baseX: number; phase: number }> = [];
 
   constructor(scene: THREE.Scene) {
     this.group = new THREE.Group();
@@ -91,7 +89,7 @@ export class FloodWall {
       uSurge: { value: 0 },
     };
 
-    const wallGeo = new THREE.PlaneGeometry(180, 42, 48, 22);
+    const wallGeo = new THREE.PlaneGeometry(190, 44, 52, 24);
     const wallMat = new THREE.ShaderMaterial({
       vertexShader: FLOOD_VERTEX_SHADER,
       fragmentShader: FLOOD_FRAGMENT_SHADER,
@@ -101,50 +99,53 @@ export class FloodWall {
     });
 
     const wallMesh = new THREE.Mesh(wallGeo, wallMat);
-    wallMesh.position.y = 18;
+    wallMesh.position.y = 19;
     this.group.add(wallMesh);
 
-    // Trailing dark water plane behind the wall
     const trailingWater = new THREE.Mesh(
-      new THREE.PlaneGeometry(200, 140),
+      new THREE.PlaneGeometry(210, 150),
       new THREE.MeshStandardMaterial({
-        color: 0x0d2b36,
-        roughness: 0.2,
-        metalness: 0.35,
+        color: 0x12262b,
+        roughness: 0.18,
+        metalness: 0.42,
       })
     );
     trailingWater.rotation.x = -Math.PI / 2;
-    trailingWater.position.set(0, 3.2, -70);
+    trailingWater.position.set(0, 3.5, -75);
     this.group.add(trailingWater);
 
-    // Spray & mist particles along wave base
-    const sprayCount = 120;
-    this.sprayPositions = new Float32Array(sprayCount * 3);
-    for (let i = 0; i < sprayCount; i++) {
-      this.sprayPositions[i * 3] = (Math.random() - 0.5) * 140;
-      this.sprayPositions[i * 3 + 1] = Math.random() * 24;
-      this.sprayPositions[i * 3 + 2] = Math.random() * 14;
+    // Volumetric mist sprites rolling along the base of the flash flood
+    const mistTex = this.createMistTexture();
+    for (let i = 0; i < 20; i++) {
+      const sp = new THREE.Sprite(
+        new THREE.SpriteMaterial({
+          map: mistTex,
+          transparent: true,
+          opacity: 0.46,
+          depthWrite: false,
+        })
+      );
+      const baseX = ((i / 19) - 0.5) * 145;
+      const scale = 18 + (i % 4) * 5;
+      sp.scale.set(scale, scale * 0.65, 1);
+      sp.position.set(baseX, 6, 8);
+      this.group.add(sp);
+      this.mistSprites.push({ sprite: sp, baseX, phase: i * 1.1 });
     }
-    const sprayGeo = new THREE.BufferGeometry();
-    sprayGeo.setAttribute('position', new THREE.BufferAttribute(this.sprayPositions, 3));
-    const sprayMat = new THREE.PointsMaterial({
-      color: 0xd9edf2,
-      size: 2.2,
-      transparent: true,
-      opacity: 0.55,
-      depthWrite: false,
-    });
-    this.sprayPoints = new THREE.Points(sprayGeo, sprayMat);
-    this.group.add(this.sprayPoints);
 
     scene.add(this.group);
   }
 
-  public reset(): void {
-    this.z = -85;
+  public reset(behindZ = 14): void {
+    this.z = behindZ - 90;
     this.surgeTimer = 0;
-    this.currentSpeed = 35;
+    this.currentSpeed = 34;
     this.group.position.set(0, 0, this.z);
+  }
+
+  public setBehindPlayer(playerZ: number, gapMeters = 80): void {
+    this.z = playerZ - gapMeters;
+    this.surgeTimer = 0;
   }
 
   public triggerSurge(durationSec: number): void {
@@ -177,28 +178,35 @@ export class FloodWall {
 
     const gap = playerZ - this.z;
     if (gap > 145) {
-      // Gentle rubber-banding so tension stays alive without cheating
       targetSpeed = Math.max(targetSpeed, rubberBandSpeed);
     }
     if (isSurging) {
-      targetSpeed += 12.5;
+      targetSpeed += 12.0;
     }
 
     this.currentSpeed += (targetSpeed - this.currentSpeed) * Math.min(1, dt * 2.5);
     this.z += this.currentSpeed * dt;
-
     this.group.position.set(playerX, 0, this.z);
 
-    // Animate spray particles
-    for (let i = 0; i < this.sprayPositions.length; i += 3) {
-      this.sprayPositions[i + 1] += dt * (7 + (i % 5));
-      this.sprayPositions[i + 2] += dt * 9;
-      if (this.sprayPositions[i + 1] > 28 || this.sprayPositions[i + 2] > 18) {
-        this.sprayPositions[i] = (Math.random() - 0.5) * 140;
-        this.sprayPositions[i + 1] = Math.random() * 5;
-        this.sprayPositions[i + 2] = Math.random() * 5;
-      }
+    const t = this.uniforms.uTime.value;
+    for (const m of this.mistSprites) {
+      m.sprite.position.x = m.baseX + Math.sin(t * 1.3 + m.phase) * 4;
+      m.sprite.position.y = 6.5 + Math.cos(t * 2.1 + m.phase) * 2.4;
+      m.sprite.position.z = 8 + Math.sin(t * 1.7 + m.phase) * 3;
     }
-    this.sprayPoints.geometry.attributes.position.needsUpdate = true;
+  }
+
+  private createMistTexture(): THREE.CanvasTexture {
+    const canvas = document.createElement('canvas');
+    canvas.width = 128;
+    canvas.height = 128;
+    const ctx = canvas.getContext('2d')!;
+    const grad = ctx.createRadialGradient(64, 64, 6, 64, 64, 60);
+    grad.addColorStop(0, 'rgba(215, 228, 232, 0.78)');
+    grad.addColorStop(0.55, 'rgba(180, 200, 206, 0.35)');
+    grad.addColorStop(1, 'rgba(160, 180, 190, 0)');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, 128, 128);
+    return new THREE.CanvasTexture(canvas);
   }
 }

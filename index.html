@@ -11,8 +11,9 @@
       <div id="stage-wrapper">
         <canvas id="game-canvas"></canvas>
 
-        <!-- Red danger vignette when Flood is close -->
+        <!-- Red danger vignette when Flood is close & water splash vignette on washback -->
         <div id="danger-vignette"></div>
+        <div id="water-vignette"></div>
 
         <!-- HUD Overlay -->
         <div id="hud">
@@ -20,9 +21,9 @@
           <div class="hud-top">
             <div class="live-hook-strip">
               <span class="badge-live">● LIVE 1/100</span>
-              <span id="stat-attempt">INTENTO #1</span>
+              <span id="stat-best">MÁX: 0m</span>
               <span class="sep">|</span>
-              <span id="stat-best">RÉCORD: 0m</span>
+              <span id="stat-pushbacks">RETROCESOS: 0</span>
               <span class="sep">|</span>
               <span id="stat-wins">🏆 0</span>
             </div>
@@ -63,18 +64,19 @@
             </div>
           </div>
 
+          <!-- Floating Distance Push-Back / Ally Delta Popup -->
+          <div id="delta-popup" class="delta-popup hidden">-280 m</div>
+
           <!-- Bottom Telemetry (positioned above TikTok LIVE chat safe zone) -->
           <div class="hud-bottom">
-            <!-- Flood Proximity Meter (Too Close homage) -->
             <div id="flood-meter" class="flood-meter">
               <span class="flood-label">🌊 DILUVIO</span>
               <div class="flood-bar-bg">
                 <div id="flood-proximity-bar" class="flood-bar-fill"></div>
               </div>
-              <span id="flood-distance" class="flood-dist">95 m</span>
+              <span id="flood-distance" class="flood-dist">90 m</span>
             </div>
 
-            <!-- Speed, Nitro, Integrity -->
             <div class="telemetry-row">
               <div class="speed-box">
                 <span id="speed-val" class="speed-val">0</span>
@@ -87,18 +89,16 @@
                   <div class="gauge-track"><div id="nitro-bar" class="gauge-fill nitro"></div></div>
                 </div>
                 <div class="gauge-row">
-                  <span class="gauge-lbl">CHASIS</span>
+                  <span class="gauge-lbl">MOTOR</span>
                   <div class="gauge-track"><div id="health-bar" class="gauge-fill health"></div></div>
                 </div>
               </div>
             </div>
 
-            <!-- Compact TikTok Gift Legend -->
             <div class="gift-legend">
-              <span>🌹 Rayo</span>
-              <span>🍩 Tornado</span>
+              <span>🌹 Rayo (-90m)</span>
+              <span>🍩 Tornado (-220m)</span>
               <span>🐕 Tsunami</span>
-              <span>🦁 F5</span>
               <span class="ally">💖 Turbo+Reparar</span>
             </div>
 
@@ -114,14 +114,14 @@
             <div class="modal-kicker">TIKTOK LIVE INTERACTIVE RALLY</div>
             <h1 class="modal-title">DESERT FLOOD<br />RALLY</h1>
             <p class="modal-subtitle">
-              Escapa del diluvio a lo largo de 10 km de desierto mientras el chat lanza rayos, tornados y rocas.
-              <strong>Objetivo: 1 en 100 oportunidades de llegar al Arca.</strong>
+              Llega a la meta en <strong>10 km</strong> sin reinicios: cada rayo, tornado o ola del diluvio te
+              <strong>arrastra cientos de metros hacia atrás</strong> mientras el chat intenta impedir que llegues.
             </p>
             <label class="bot-checkbox">
               <input id="start-bot-toggle" type="checkbox" checked />
               <span>Activar Bot Simulador de TikTok LIVE (Demo en vivo)</span>
             </label>
-            <button id="btn-start" class="primary-btn">▶ JUGAR AHORA</button>
+            <button id="btn-start" class="primary-btn">▶ EMPEZAR CARRERA</button>
             <div class="modal-keys">
               <span><b>W A S D</b> Conducir</span>
               <span><b>SHIFT</b> Nitro</span>
@@ -131,28 +131,27 @@
           </div>
         </div>
 
-        <!-- Game Over / Victory Overlay -->
+        <!-- Victory-Only Overlay (1 in 100 Goal Reached!) -->
         <div id="end-overlay" class="modal-overlay hidden">
           <div class="modal-card">
-            <div id="end-kicker" class="modal-kicker danger">TRAGADO POR EL DILUVIO</div>
-            <h2 id="end-title" class="modal-title">INTENTO FALLIDO</h2>
-            <p id="end-reason" class="modal-subtitle">Golpe final de @usuario</p>
+            <div id="end-kicker" class="modal-kicker victory">¡1 EN 100 LOGRADO! LLEGASTE AL ARCA</div>
+            <h2 id="end-title" class="modal-title">¡VICTORIA ÉPICA!</h2>
+            <p id="end-reason" class="modal-subtitle">¡Sobreviviste al caos del chat y alcanzaste El Arca!</p>
             <div class="end-stats">
               <div>
                 <span class="end-stat-lbl">DISTANCIA</span>
-                <strong id="end-dist">0 m</strong>
+                <strong id="end-dist">10,000 m</strong>
               </div>
               <div>
-                <span class="end-stat-lbl">RÉCORD</span>
-                <strong id="end-best">0 m</strong>
+                <span class="end-stat-lbl">RETROCESOS</span>
+                <strong id="end-pushbacks">0</strong>
               </div>
               <div>
-                <span class="end-stat-lbl">INTENTO</span>
-                <strong id="end-attempt">#1</strong>
+                <span class="end-stat-lbl">VICTORIAS</span>
+                <strong id="end-wins">1</strong>
               </div>
             </div>
-            <button id="btn-restart" class="primary-btn">↻ REINTENTAR [R]</button>
-            <div id="auto-restart-msg" class="auto-restart-msg hidden">Reiniciando en 3s...</div>
+            <button id="btn-restart" class="primary-btn">↻ NUEVA CARRERA [R]</button>
           </div>
         </div>
       </div>
@@ -185,10 +184,6 @@
             <input id="sim-bot-toggle" type="checkbox" checked />
           </label>
           <label class="drawer-row">
-            <span>Auto-Reinicio (3s) para LIVE</span>
-            <input id="sim-autorestart-toggle" type="checkbox" />
-          </label>
-          <label class="drawer-row">
             <span>Perfil de Dificultad</span>
             <select id="sim-difficulty">
               <option value="small_live">Live Pequeño (&lt;50)</option>
@@ -203,6 +198,7 @@
               <option value="3000">3 km (Sprint Rápido)</option>
             </select>
           </label>
+          <button id="btn-manual-reset" class="mini-btn">↻ Reiniciar Carrera a 0m</button>
         </div>
 
         <div class="drawer-section">

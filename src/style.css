@@ -73,6 +73,54 @@ body {
   box-shadow: inset 0 0 110px rgba(239, 68, 68, 0.72);
 }
 
+#water-vignette {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: radial-gradient(circle at center, rgba(14, 116, 144, 0) 32%, rgba(8, 76, 97, 0.82) 100%);
+  opacity: 0;
+  transition: opacity 0.2s ease;
+  z-index: 6;
+}
+
+#water-vignette.active {
+  opacity: 1;
+}
+
+.delta-popup {
+  position: absolute;
+  left: 50%;
+  top: 44%;
+  transform: translate(-50%, -50%);
+  background: rgba(153, 27, 27, 0.92);
+  border: 2px solid #fca5a5;
+  color: #fff;
+  font-size: 18px;
+  font-weight: 950;
+  padding: 7px 14px;
+  border-radius: 12px;
+  white-space: nowrap;
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.65);
+  animation: deltaRise 0.3s cubic-bezier(0.2, 1.35, 0.4, 1);
+  z-index: 12;
+}
+
+.delta-popup.ally {
+  background: rgba(21, 128, 61, 0.92);
+  border-color: #86efac;
+}
+
+@keyframes deltaRise {
+  from {
+    opacity: 0;
+    transform: translate(-50%, -25%) scale(0.75);
+  }
+  to {
+    opacity: 1;
+    transform: translate(-50%, -50%) scale(1);
+  }
+}
+
 /* HUD Layout */
 #hud {
   position: absolute;
